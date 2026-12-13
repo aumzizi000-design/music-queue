@@ -34,6 +34,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .now img{flex:0 0 112px;width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000}
 .queue{list-style:none;margin:0;padding:0}
 .queue li{display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:8px;background:var(--surface);border-radius:8px}
+.queue .rank{flex:0 0 34px;width:34px;height:34px;display:grid;place-items:center;border:1px solid #55413e;border-radius:10px;background:#2c1b19;color:#ff766e;font-weight:700;font-size:16px}
 .queue img{flex:0 0 88px;width:88px;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:#000}
 .queue .name{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .guest-card{margin:0 0 24px;padding:18px;background:linear-gradient(145deg,#242424,#151515);border:1px solid #3a3a3a;border-radius:16px;box-shadow:0 16px 36px rgba(0,0,0,.28)}
@@ -51,9 +52,12 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .mascot-wrap{position:fixed;right:16px;bottom:16px;z-index:1000;display:flex;align-items:flex-end;gap:8px}
 .mascot-bubble{margin:0 0 9px;padding:7px 10px;background:#fff;color:#111;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.35);opacity:0;transform:translateY(4px);transition:.2s ease;pointer-events:none}
 .mascot-wrap:hover .mascot-bubble,.mascot-wrap:focus-within .mascot-bubble,.mascot-wrap.show-tip .mascot-bubble{opacity:1;transform:translateY(0)}
-.mascot{width:58px;height:58px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#fff;color:#111;font-size:34px;box-shadow:0 8px 24px rgba(0,0,0,.45);touch-action:manipulation}
-.mascot span{display:block;transform-origin:center bottom}
-.mascot.dancing span{animation:dance .38s ease-in-out infinite alternate}
+.mascot{width:84px;height:84px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#f9dbe0;box-shadow:0 8px 24px rgba(0,0,0,.45);touch-action:manipulation}
+.mascot svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:center bottom}
+.mascot.dancing svg{animation:dance .38s ease-in-out infinite alternate}
+.mascot .mouth-open{opacity:0;transform:scaleY(.2);transform-origin:50% 64%;transition:transform .12s ease,opacity .12s ease}
+.mascot.talking .mouth-open{opacity:1;transform:scaleY(1)}
+.mascot.talking .mouth-closed{opacity:0}
 @keyframes dance{from{transform:rotate(-10deg) translateY(0)}to{transform:rotate(10deg) translateY(-5px)}}
 @media (min-width:700px){body{padding:28px 24px 56px}.share{align-items:flex-start}#qr{width:190px;height:190px}}
 @media (min-width:900px){
@@ -71,15 +75,15 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
  .guest-card{padding:14px;border-radius:14px}
  h1{margin-bottom:16px}.now{font-size:15px}.now img{flex-basis:92px;width:92px}
  .row{gap:8px}.row button{padding:12px 8px;font-size:15px}.row button.fullscreen{flex-basis:48px;width:48px;padding:12px 0}
- .mascot-wrap{right:10px;bottom:10px}.mascot{width:52px;height:52px;font-size:30px}.mascot-bubble{font-size:12px}
+ .mascot-wrap{right:10px;bottom:10px}.mascot{width:72px;height:72px}.mascot-bubble{font-size:12px}
 }
 @media (orientation:landscape) and (max-height:520px){
  body{max-width:900px;padding:10px 14px 28px}h1{font-size:24px;margin-bottom:8px}h2{margin:10px 0 6px}
  #host{display:grid;grid-template-columns:minmax(0,2fr) 220px;grid-template-areas:"video shareTitle" "controls share" "hint share";gap:0 14px}
  #host .video{grid-area:video}#host .row{grid-area:controls}#host .hint{grid-area:hint}#host h2{grid-area:shareTitle;margin:0 0 6px}
- #host .share{grid-area:share}#qr{width:150px;height:150px}.mascot{width:48px;height:48px;font-size:28px}
+ #host .share{grid-area:share}#qr{width:150px;height:150px}.mascot{width:58px;height:58px}
 }
-@media (prefers-reduced-motion:reduce){.mascot.dancing span{animation:none}.mascot-bubble{transition:none}}
+@media (prefers-reduced-motion:reduce){.mascot.dancing svg{animation:none}.mascot .mouth-open,.mascot-bubble{transition:none}}
 :fullscreen body,:fullscreen{background:var(--black)}
 </style>
 </head>
@@ -123,8 +127,27 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 <p class="hint" id="empty">ยังไม่มีเพลงต่อคิว</p>
 
 <div class="mascot-wrap" id="mascotWrap">
-  <p class="mascot-bubble" id="mascotBubble">กดที่มาสคอตสิ!</p>
-  <button class="mascot" id="mascot" type="button" aria-label="กดมาสคอตให้ยิ้มและเต้น"><span id="mascotEmoji" aria-hidden="true">🐵</span></button>
+  <p class="mascot-bubble" id="mascotBubble">กดให้เหมียวร้องสิ!</p>
+  <button class="mascot" id="mascot" type="button" aria-label="กดให้แมวอ้าปากร้องเพลง" title="กดให้แมวร้องเพลง">
+    <svg viewBox="0 0 100 100" role="img" aria-hidden="true">
+      <path d="M17 39 11 13q-1-6 5-3l22 17a39 39 0 0 1 24 0L84 10q6-3 5 3l-6 27a38 38 0 0 1 5 19c0 22-16 35-38 35S12 81 12 59a38 38 0 0 1 5-20Z" fill="#fff5e8" stroke="#382a32" stroke-width="3" stroke-linejoin="round"/>
+      <path d="m19 17 17 13a39 39 0 0 0-13 12Z" fill="#f3a5b4"/>
+      <path d="m81 17-17 13a39 39 0 0 1 13 12Z" fill="#f3a5b4"/>
+      <g fill="#ffb5c3" stroke="#382a32" stroke-width="1.5">
+        <circle cx="34" cy="42" r="4"/><circle cx="47" cy="38" r="4"/><circle cx="60" cy="39" r="4"/>
+        <circle cx="72" cy="45" r="4"/><circle cx="29" cy="68" r="4"/><circle cx="39" cy="76" r="4"/>
+        <circle cx="61" cy="77" r="4"/><circle cx="72" cy="68" r="4"/>
+      </g>
+      <path d="M32 55q4-6 8 0M60 55q4-6 8 0" fill="none" stroke="#382a32" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="50" cy="63" rx="4" ry="3" fill="#e87588"/>
+      <path class="mouth-closed" d="M50 66v3q-5 5-9 0m9 0q5 5 9 0" fill="none" stroke="#382a32" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <g class="mouth-open">
+        <ellipse cx="50" cy="72" rx="8" ry="10" fill="#632d3b" stroke="#382a32" stroke-width="2"/>
+        <path d="M44 76q6 5 12 0" fill="#ff8492"/>
+      </g>
+      <path d="M28 64 12 60m17 10-16 2m59-8 16-4M72 70l16 2" fill="none" stroke="#75636a" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+  </button>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -227,8 +250,12 @@ function render() {
   const list = $("list");
   list.replaceChildren();
   const upcoming = items.slice(1);
-  upcoming.forEach((it) => {
+  upcoming.forEach((it, index) => {
     const li = document.createElement("li");
+    const rank = document.createElement("span");
+    rank.className = "rank";
+    rank.textContent = String(index + 1);
+    rank.setAttribute("aria-label", "ลำดับที่ " + (index + 1));
     const img = document.createElement("img");
     img.src = thumb(it.id);
     img.alt = "";
@@ -236,7 +263,7 @@ function render() {
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = it.title;
-    li.append(img, name);
+    li.append(rank, img, name);
     list.append(li);
   });
   $("empty").hidden = upcoming.length > 0;
@@ -303,18 +330,21 @@ function updateFullscreenLabel() {
 document.addEventListener("fullscreenchange", updateFullscreenLabel);
 
 const mascot = $("mascot");
-let mascotTimer;
+let mascotTimer, mascotAnimationTimer;
 $("mascotWrap").classList.add("show-tip");
 setTimeout(() => $("mascotWrap").classList.remove("show-tip"), 4200);
 mascot.addEventListener("click", () => {
   clearTimeout(mascotTimer);
+  clearInterval(mascotAnimationTimer);
   mascot.classList.add("dancing");
-  $("mascotEmoji").textContent = "😊";
-  $("mascotBubble").textContent = "เย้! เต้นแล้ว";
+  mascot.classList.add("talking");
+  $("mascotBubble").textContent = "เหมียว! 🎵";
+  mascotAnimationTimer = setInterval(() => mascot.classList.toggle("talking"), 260);
   mascotTimer = setTimeout(() => {
+    clearInterval(mascotAnimationTimer);
     mascot.classList.remove("dancing");
-    $("mascotEmoji").textContent = "🐵";
-    $("mascotBubble").textContent = "กดที่มาสคอตสิ!";
+    mascot.classList.remove("talking");
+    $("mascotBubble").textContent = "กดให้เหมียวร้องสิ!";
   }, 2200);
 });
 </script>
