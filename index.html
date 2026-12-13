@@ -96,6 +96,11 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 #guest h2:first-of-type{margin-top:0}
 .fullscreen-control{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:2500;width:46px;height:46px;padding:0;display:grid;place-items:center;border:1px solid #444;border-radius:12px;background:#171717;color:#fff;font-size:25px;line-height:1;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 .fullscreen-control:hover{background:#292929}
+.sound-control{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(66px + env(safe-area-inset-right));z-index:4501;width:46px;height:46px;padding:10px;display:grid;place-items:center;border:1px solid #444;border-radius:12px;background:#171717;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.sound-control svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sound-control .sound-wave{display:none}
+.sound-control[aria-pressed="true"] .sound-wave{display:block}
+.sound-control[aria-pressed="true"] .sound-muted{display:none}
 .mascot-wrap{position:fixed;right:16px;bottom:16px;z-index:1000}
 .mascot{width:112px;height:112px;padding:0;display:grid;place-items:center;border:0;border-radius:0;background:transparent;filter:drop-shadow(0 8px 10px rgba(0,0,0,.38));touch-action:manipulation}
 .mascot svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:center bottom}
@@ -134,6 +139,13 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 </head>
 <body>
 <button id="fullscreen" class="fullscreen-control" type="button" onclick="toggleFullscreen()" aria-label="เข้าสู่โหมดเต็มหน้าจอ" title="เต็มหน้าจอ"><span aria-hidden="true">⛶</span></button>
+<button id="soundToggle" class="sound-control" type="button" onclick="toggleIntroSound()" aria-label="เปิดเสียงอินโทร" aria-pressed="false" title="เปิดเสียงอินโทร">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 10v4h4l5 4V6l-5 4H4Z"/>
+    <path class="sound-wave" d="M16 9a5 5 0 0 1 0 6m2.5-8.5a8.5 8.5 0 0 1 0 11"/>
+    <path class="sound-muted" d="m16 9 5 6m0-6-5 6"/>
+  </svg>
+</button>
 <div class="s-intro" id="sIntro" aria-hidden="true">
   <div class="s-mark">
     <svg viewBox="0 0 180 300"><path d="M145 26C112 5 49 13 38 63c-14 65 104 69 103 139-1 46-42 71-96 74"/></svg>
@@ -263,6 +275,13 @@ let q = null, tapsRef = null;
 let playerId;
 let playerName = "";
 let isAdmin = false, playerApiLoaded = false;
+let introSoundEnabled = true, introSoundNeedsGesture = false, activeAudioContext = null;
+
+try {
+  introSoundEnabled = localStorage.getItem("saendeeIntroSound") !== "off";
+} catch (error) {
+  console.error("Could not load intro sound preference", error);
+}
 
 try {
   playerId = localStorage.getItem("saendeePlayerId");
@@ -316,6 +335,122 @@ function updateAdminControls() {
   if (isAdmin) {
     $("adminStatus").textContent = "โหมดแอดมิน · ลิงก์หลัก";
     loadPlayerApi();
+  }
+}
+
+function updateSoundToggle() {
+  const button = $("soundToggle");
+  const active = introSoundEnabled && !introSoundNeedsGesture;
+  button.setAttribute("aria-pressed", String(active));
+  button.setAttribute("aria-label", active ? "ปิดเสียงอินโทร" : "เปิดเสียงอินโทร");
+  button.title = active ? "ปิดเสียงอินโทร" : "เปิดเสียงอินโทร";
+}
+
+async function playIntroSound() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) throw new Error("Web Audio is not supported");
+  if (activeAudioContext && activeAudioContext.state !== "closed") {
+    await activeAudioContext.close();
+  }
+
+  const audio = new AudioContextClass();
+  activeAudioContext = audio;
+  const resume = audio.resume().then(() => true);
+  const resumed = await Promise.race([
+    resume,
+    new Promise((resolve) => setTimeout(() => resolve(false), 350))
+  ]);
+  if (!resumed) {
+    await audio.close();
+    if (activeAudioContext === audio) activeAudioContext = null;
+    throw new Error("Audio needs a user gesture");
+  }
+
+  const start = audio.currentTime;
+  const master = audio.createGain();
+  master.gain.setValueAtTime(0.62, start);
+  master.connect(audio.destination);
+
+  const noiseBuffer = audio.createBuffer(1, Math.floor(audio.sampleRate * 1.3), audio.sampleRate);
+  const noiseSamples = noiseBuffer.getChannelData(0);
+  for (let index = 0; index < noiseSamples.length; index += 1) {
+    noiseSamples[index] = Math.random() * 2 - 1;
+  }
+  const noise = audio.createBufferSource();
+  noise.buffer = noiseBuffer;
+  const filter = audio.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(180, start);
+  filter.frequency.exponentialRampToValueAtTime(1900, start + 0.42);
+  filter.frequency.exponentialRampToValueAtTime(420, start + 1.15);
+  const noiseGain = audio.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, start);
+  noiseGain.gain.exponentialRampToValueAtTime(0.16, start + 0.16);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.2);
+  noise.connect(filter).connect(noiseGain).connect(master);
+  noise.start(start);
+  noise.stop(start + 1.25);
+
+  const bass = audio.createOscillator();
+  bass.type = "sine";
+  bass.frequency.setValueAtTime(82, start);
+  bass.frequency.exponentialRampToValueAtTime(46, start + 0.7);
+  const bassGain = audio.createGain();
+  bassGain.gain.setValueAtTime(0.0001, start);
+  bassGain.gain.exponentialRampToValueAtTime(0.32, start + 0.035);
+  bassGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.05);
+  bass.connect(bassGain).connect(master);
+  bass.start(start);
+  bass.stop(start + 1.1);
+
+  [392, 523.25, 698.46].forEach((frequency, index) => {
+    const tone = audio.createOscillator();
+    tone.type = "sine";
+    tone.frequency.setValueAtTime(frequency * 0.97, start + 0.28);
+    tone.frequency.exponentialRampToValueAtTime(frequency, start + 0.55);
+    const toneGain = audio.createGain();
+    toneGain.gain.setValueAtTime(0.0001, start + 0.28);
+    toneGain.gain.exponentialRampToValueAtTime(0.095 / (index + 1), start + 0.34);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.35);
+    tone.connect(toneGain).connect(master);
+    tone.start(start + 0.28);
+    tone.stop(start + 1.4);
+  });
+
+  setTimeout(() => {
+    if (activeAudioContext === audio) {
+      audio.close().catch((error) => console.error("Could not close intro audio", error));
+      activeAudioContext = null;
+    }
+  }, 1550);
+}
+
+async function toggleIntroSound() {
+  if (introSoundEnabled && !introSoundNeedsGesture) {
+    introSoundEnabled = false;
+    introSoundNeedsGesture = false;
+    try { localStorage.setItem("saendeeIntroSound", "off"); }
+    catch (error) { console.error("Could not save intro sound preference", error); }
+    updateSoundToggle();
+    if (activeAudioContext && activeAudioContext.state !== "closed") {
+      try { await activeAudioContext.close(); }
+      catch (error) { console.error("Could not stop intro audio", error); }
+      activeAudioContext = null;
+    }
+    return;
+  }
+
+  introSoundEnabled = true;
+  introSoundNeedsGesture = false;
+  try { localStorage.setItem("saendeeIntroSound", "on"); }
+  catch (error) { console.error("Could not save intro sound preference", error); }
+  updateSoundToggle();
+  try {
+    await playIntroSound();
+  } catch (error) {
+    introSoundNeedsGesture = true;
+    updateSoundToggle();
+    console.error("Could not play intro sound", error);
   }
 }
 
@@ -409,6 +544,19 @@ function adminPermissionError(error) {
 window.addEventListener("load", () => {
   const intro = $("sIntro");
   setTimeout(() => intro.classList.add("done"), 2200);
+  updateSoundToggle();
+  if (introSoundEnabled) {
+    introSoundNeedsGesture = true;
+    updateSoundToggle();
+    playIntroSound().then(() => {
+      introSoundNeedsGesture = false;
+      updateSoundToggle();
+    }).catch((error) => {
+      introSoundNeedsGesture = true;
+      updateSoundToggle();
+      console.info("Intro sound is waiting for a user gesture", error);
+    });
+  }
   const name = getPlayerName();
   $("currentName").textContent = name || "ตั้งชื่อ";
   if ((!name && isGuest) || new URLSearchParams(location.search).has("name")) openIdentity();
