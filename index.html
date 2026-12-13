@@ -36,6 +36,16 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .queue li{display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:8px;background:var(--surface);border-radius:8px}
 .queue img{flex:0 0 88px;width:88px;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:#000}
 .queue .name{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.guest-card{margin:0 0 24px;padding:18px;background:linear-gradient(145deg,#242424,#151515);border:1px solid #3a3a3a;border-radius:16px;box-shadow:0 16px 36px rgba(0,0,0,.28)}
+.guest-card label{margin:0 0 10px;font-size:15px}
+.guest-card .link-row{display:flex;gap:8px}
+.guest-card input{min-width:0;flex:1;height:52px;padding:0 14px;border-radius:10px}
+.guest-card button.primary{width:52px;min-width:52px;height:52px;margin:0;padding:0;display:grid;place-items:center;border-radius:10px;font-size:24px;line-height:1}
+.guest-card .hint{min-height:23px;margin:10px 0 0;font-size:14px}
+.guest-card button.primary:hover{filter:brightness(1.08)}
+.guest-card button.primary:active{transform:scale(.96)}
+.guest-card input:focus{border-color:#fff}
+#guest h2:first-of-type{margin-top:0}
 .row button.fullscreen{flex:0 0 52px;width:52px;padding:14px 0;font-size:22px}
 .fullscreen-button{line-height:1}
 .mascot-wrap{position:fixed;right:16px;bottom:16px;z-index:1000;display:flex;align-items:flex-end;gap:8px}
@@ -57,6 +67,8 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 }
 @media (max-width:699px){
  body{max-width:560px;padding:16px 12px 40px}
+ #guest{padding-top:4px}
+ .guest-card{padding:14px;border-radius:14px}
  h1{margin-bottom:16px}.now{font-size:15px}.now img{flex-basis:92px;width:92px}
  .row{gap:8px}.row button{padding:12px 8px;font-size:15px}.row button.fullscreen{flex-basis:48px;width:48px;padding:12px 0}
  .mascot-wrap{right:10px;bottom:10px}.mascot{width:52px;height:52px;font-size:30px}.mascot-bubble{font-size:12px}
@@ -92,10 +104,15 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 </section>
 
 <section id="guest" hidden>
-  <label for="link">ลิงก์เพลงจาก YouTube</label>
-  <input id="link" type="url" inputmode="url" placeholder="วางลิงก์ที่นี่ เช่น https://youtu.be/..." autocomplete="off">
-  <button class="primary" type="button" onclick="add()">เพิ่มเข้าคิว</button>
-  <p class="hint" id="msg" role="status"></p>
+  <h2>ส่งเพลงเข้าคิว</h2>
+  <div class="guest-card">
+    <label for="link">ลิงก์เพลงจาก YouTube</label>
+    <div class="link-row">
+      <input id="link" type="url" inputmode="url" placeholder="วางลิงก์ YouTube ที่นี่" autocomplete="off">
+      <button class="primary" type="button" onclick="add()" aria-label="เพิ่มเข้าคิว" title="เพิ่มเข้าคิว"><span aria-hidden="true">＋</span></button>
+    </div>
+    <p class="hint" id="msg" role="status"></p>
+  </div>
 </section>
 
 <h2>กำลังเล่น</h2>
