@@ -89,8 +89,8 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .guest-card button.primary:active{transform:scale(.96)}
 .guest-card input:focus{border-color:#fff}
 #guest h2:first-of-type{margin-top:0}
-.row button.fullscreen{flex:0 0 52px;width:52px;padding:14px 0;font-size:22px}
-.fullscreen-button{line-height:1}
+.fullscreen-control{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:2500;width:46px;height:46px;padding:0;display:grid;place-items:center;border:1px solid #444;border-radius:12px;background:#171717;color:#fff;font-size:25px;line-height:1;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.fullscreen-control:hover{background:#292929}
 .mascot-wrap{position:fixed;right:16px;bottom:16px;z-index:1000}
 .mascot{width:112px;height:112px;padding:0;display:grid;place-items:center;border:0;border-radius:0;background:transparent;filter:drop-shadow(0 8px 10px rgba(0,0,0,.38));touch-action:manipulation}
 .mascot svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:center bottom}
@@ -114,7 +114,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
  #guest{padding-top:4px}
  .guest-card{padding:14px;border-radius:14px}
  h1{margin-bottom:16px}.now{font-size:15px}.now img{flex-basis:92px;width:92px}
- .row{gap:8px}.row button{padding:12px 8px;font-size:15px}.row button.fullscreen{flex-basis:48px;width:48px;padding:12px 0}
+ .row{gap:8px}.row button{padding:12px 8px;font-size:15px}
  .mascot-wrap{right:6px;bottom:6px}.mascot{width:96px;height:96px}
 }
 @media (orientation:landscape) and (max-height:520px){
@@ -128,6 +128,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 </style>
 </head>
 <body>
+<button id="fullscreen" class="fullscreen-control" type="button" onclick="toggleFullscreen()" aria-label="เข้าสู่โหมดเต็มหน้าจอ" title="เต็มหน้าจอ"><span aria-hidden="true">⛶</span></button>
 <div class="s-intro" id="sIntro" aria-hidden="true">
   <div class="s-mark">
     <svg viewBox="0 0 180 300"><path d="M145 26C112 5 49 13 38 63c-14 65 104 69 103 139-1 46-42 71-96 74"/></svg>
@@ -161,7 +162,6 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
   <div class="row">
   <button id="start" class="primary" type="button" onclick="startPlay()" hidden>เริ่มเล่นเพลง</button>
   <button id="skip" type="button" onclick="skip()" hidden>ข้ามเพลงนี้</button>
-    <button id="fullscreen" class="fullscreen" type="button" onclick="toggleFullscreen()" aria-label="เข้าสู่โหมดเต็มหน้าจอ" title="เต็มหน้าจอ"><span aria-hidden="true">⛶</span></button>
   </div>
   <p class="hint" id="startHint">กดปุ่มเริ่มเล่นเพลงหนึ่งครั้ง เพื่อให้เบราว์เซอร์เปิดเสียงได้</p>
 
@@ -577,24 +577,37 @@ function skip() {
 
 async function toggleFullscreen() {
   try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
+    const active = document.fullscreenElement || document.webkitFullscreenElement;
+    if (active) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (!exit) throw new Error("Fullscreen is unavailable");
+      await exit.call(document);
     } else {
-      await document.documentElement.requestFullscreen();
+      const enter = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+      if (!enter) throw new Error("Fullscreen is unavailable");
+      await enter.call(document.documentElement);
     }
-  } catch (e) {}
+    updateFullscreenLabel();
+  } catch (error) {
+    const button = $("fullscreen");
+    button.title = "เบราว์เซอร์นี้ไม่รองรับโหมดเต็มหน้าจอ";
+    button.setAttribute("aria-label", button.title);
+    console.error("Could not change fullscreen mode", error);
+  }
 }
 
 function updateFullscreenLabel() {
   const button = $("fullscreen");
-  const active = Boolean(document.fullscreenElement);
+  const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   button.setAttribute("aria-label", active ? "ออกจากโหมดเต็มหน้าจอ" : "เข้าสู่โหมดเต็มหน้าจอ");
   button.title = active ? "ออกจากเต็มหน้าจอ" : "เต็มหน้าจอ";
 }
 document.addEventListener("fullscreenchange", updateFullscreenLabel);
+document.addEventListener("webkitfullscreenchange", updateFullscreenLabel);
 
 const mascot = $("mascot");
-let mascotTimer, mascotAnimationTimer;
+let mascotTimer, mascotAnimationTimer, fallbackTapCount = 0;
+let remoteTapEntries = [];
 mascot.addEventListener("click", () => {
   clearTimeout(mascotTimer);
   clearInterval(mascotAnimationTimer);
@@ -607,27 +620,62 @@ mascot.addEventListener("click", () => {
     mascot.classList.remove("talking");
   }, 2200);
 
-  if (tapsRef && authUser) {
-    tapsRef.child(playerId).transaction((value) => {
-      const oldCount = typeof value === "object"
-        ? (Number(value.count) || 0)
-        : (Number(value) || 0);
-      return { name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4), count: oldCount + 1 };
-    }).catch((error) => {
-      $("tapResetStatus").textContent = "บันทึกคะแนนไม่ได้ กรุณาลองอีกครั้ง";
-      console.error("Could not save tap score", error);
-    });
+  if (!tapsRef || !authUser) {
+    recordFallbackTap("คะแนนแสดงในอุปกรณ์นี้เท่านั้น จนกว่าจะเปิดใช้ Firebase Anonymous Sign-In");
+    return;
   }
+
+  $("tapResetStatus").textContent = "กำลังบันทึกคะแนน…";
+  tapsRef.child(playerId).transaction((value) => {
+    const oldCount = typeof value === "object"
+      ? (Number(value.count) || 0)
+      : (Number(value) || 0);
+    return { name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4), count: oldCount + 1 };
+  }).then((result) => {
+    if (!result.committed) throw new Error("Tap score transaction was not committed");
+    const value = result.snapshot.val();
+    const existing = remoteTapEntries.find((entry) => entry.id === playerId);
+    if (existing) {
+      existing.count = Math.max(existing.count, Number(value.count) || 0);
+      existing.name = value.name || existing.name;
+    } else {
+      remoteTapEntries.push({ id: playerId, name: value.name || getPlayerName(), count: Number(value.count) || 0 });
+    }
+    fallbackTapCount = 0;
+    $("tapResetStatus").textContent = "";
+    renderTapRank();
+  }).catch((error) => {
+    recordFallbackTap("บันทึกคะแนนออนไลน์ไม่ได้ จึงแสดงคะแนนไว้ในอุปกรณ์นี้");
+    console.error("Could not save tap score", error);
+  });
 });
 
+function recordFallbackTap(message) {
+  fallbackTapCount += 1;
+  $("tapResetStatus").textContent = message;
+  renderTapRank();
+}
+
 function renderTapRank(snap) {
-  const entries = [];
-  snap.forEach((child) => {
-    const value = child.val();
-    const count = typeof value === "object" ? (Number(value.count) || 0) : (Number(value) || 0);
-    const name = typeof value === "object" && value.name ? value.name : "";
-    entries.push({ id: child.key, name, count });
-  });
+  if (snap) {
+    remoteTapEntries = [];
+    snap.forEach((child) => {
+      const value = child.val();
+      const count = typeof value === "object" ? (Number(value.count) || 0) : (Number(value) || 0);
+      const name = typeof value === "object" && value.name ? value.name : "";
+      remoteTapEntries.push({ id: child.key, name, count });
+    });
+  }
+  const entries = remoteTapEntries.map((entry) => ({ ...entry }));
+  if (fallbackTapCount > 0) {
+    const localEntry = entries.find((entry) => entry.id === playerId);
+    if (localEntry) localEntry.count += fallbackTapCount;
+    else entries.push({
+      id: playerId,
+      name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4),
+      count: fallbackTapCount
+    });
+  }
   entries.sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
   const list = $("tapList");
   list.replaceChildren();
@@ -645,7 +693,14 @@ function renderTapRank(snap) {
   $("tapEmpty").hidden = entries.length > 0;
 }
 
-if (tapsRef) tapsRef.on("value", renderTapRank);
+if (tapsRef) {
+  tapsRef.on("value", renderTapRank, (error) => {
+    $("tapResetStatus").textContent = "โหลดอันดับออนไลน์ไม่ได้ จะแสดงคะแนนในอุปกรณ์นี้";
+    console.error("Could not load tap scores", error);
+  });
+} else {
+  renderTapRank();
+}
 
 async function resetTapRank() {
   if (isGuest || !isAdmin || !tapsRef) return;
@@ -657,6 +712,9 @@ async function resetTapRank() {
   status.textContent = "กำลังรีเซ็ตคะแนน…";
   try {
     await tapsRef.remove();
+    fallbackTapCount = 0;
+    remoteTapEntries = [];
+    renderTapRank();
     status.textContent = "รีเซ็ตคะแนนแล้ว";
   } catch (error) {
     status.textContent = "รีเซ็ตไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง";
