@@ -325,18 +325,65 @@ async function checkAdminAccess() {
   }
 }
 
+function authErrorMessage(error) {
+  switch (error && error.code) {
+    case "auth/operation-not-allowed":
+    case "auth/admin-restricted-operation":
+      return "ยังไม่ได้เปิดผู้ให้บริการ Google หรือ Anonymous ใน Firebase Console";
+    case "auth/unauthorized-domain":
+      return "ยังไม่ได้อนุญาตโดเมน aumzizi000-design.github.io ใน Firebase Authentication";
+    case "auth/popup-blocked":
+      return "เบราว์เซอร์บล็อกหน้าต่าง Google ลองอนุญาตป๊อปอัปหรือใช้การเปลี่ยนหน้า";
+    case "auth/network-request-failed":
+    case "auth/requests-to-this-api-blocked":
+      return "เครือข่ายหรือข้อกำหนดของโรงเรียนอาจบล็อก Google Sign-In";
+    default:
+      return "เข้าสู่ระบบไม่สำเร็จ (" + ((error && error.code) || "unknown") + ")";
+  }
+}
+
 async function loginAdmin() {
   if (!auth) {
     $("adminStatus").textContent = "เชื่อมต่อ Firebase ไม่ได้";
     return;
   }
+  const button = $("adminLogin");
+  const provider = new firebase.auth.GoogleAuthProvider();
   try {
-    await authReady;
-    await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+    button.disabled = true;
+    $("adminStatus").textContent = "กำลังเปิด Google Sign-In…";
+    const useRedirect = window.matchMedia("(pointer: coarse)").matches
+      || /iPad|iPhone|iPod/.test(navigator.userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (useRedirect) {
+      await auth.signInWithRedirect(provider);
+      return;
+    }
+    await auth.signInWithPopup(provider);
   } catch (error) {
-    $("adminStatus").textContent = "เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง";
-    console.error("Admin sign-in failed", error);
+    if (error.code === "auth/popup-blocked") {
+      try {
+        await auth.signInWithRedirect(provider);
+        return;
+      } catch (redirectError) {
+        $("adminStatus").textContent = authErrorMessage(redirectError);
+        console.error("Admin redirect sign-in failed", redirectError);
+      }
+    } else {
+      $("adminStatus").textContent = authErrorMessage(error);
+      console.error("Admin sign-in failed", error);
+    }
+  } finally {
+    button.disabled = false;
   }
+}
+
+function handleRedirectResult() {
+  if (!auth || isGuest) return;
+  auth.getRedirectResult().catch((error) => {
+    $("adminStatus").textContent = authErrorMessage(error);
+    console.error("Admin sign-in failed", error);
+  });
 }
 
 async function logoutAdmin() {
@@ -387,7 +434,7 @@ if (window.firebase) {
       anonymousSignInStarted = true;
       auth.signInAnonymously().catch((error) => {
         const status = isGuest ? $("msg") : $("adminStatus");
-        status.textContent = "เชื่อมต่อระบบไม่ได้ กรุณาลองเปิดหน้าเว็บใหม่อีกครั้ง";
+        status.textContent = authErrorMessage(error);
         console.error("Anonymous sign-in failed", error);
         if (!authReadySettled) {
           authReadySettled = true;
@@ -400,11 +447,14 @@ if (window.firebase) {
     }
   }, (error) => {
     console.error("Firebase auth state failed", error);
+    const status = isGuest ? $("msg") : $("adminStatus");
+    status.textContent = authErrorMessage(error);
     if (!authReadySettled) {
       authReadySettled = true;
       resolveAuthReady(null);
     }
   });
+  handleRedirectResult();
 }
 
 $(isGuest ? "guest" : "host").hidden = false;
