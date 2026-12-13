@@ -155,7 +155,10 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
   <form class="identity-card" id="adminGateForm" role="dialog" aria-modal="true" aria-labelledby="adminGateTitle">
     <h2 id="adminGateTitle">เข้าโหมดแอดมิน</h2>
     <p>ใส่รหัสผ่านเพื่อแสดงปุ่มควบคุมเพลงและคะแนน</p>
-    <input id="adminGateInput" type="password" autocomplete="current-password" placeholder="รหัสผ่านแอดมิน" required>
+    <div class="link-row">
+      <input id="adminGateInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="รหัสผ่านแอดมิน" required>
+      <button id="adminGateReveal" type="button" onclick="toggleAdminPasswordVisibility()">แสดง</button>
+    </div>
     <p class="gate-error" id="adminGateError" role="alert"></p>
     <div class="gate-actions">
       <button type="button" onclick="closeAdminGate()">ยกเลิก</button>
@@ -361,6 +364,14 @@ function openAdminGate() {
   setTimeout(() => $("adminGateInput").focus(), 50);
 }
 
+function toggleAdminPasswordVisibility() {
+  const input = $("adminGateInput");
+  const button = $("adminGateReveal");
+  const showPassword = input.type === "password";
+  input.type = showPassword ? "text" : "password";
+  button.textContent = showPassword ? "ซ่อน" : "แสดง";
+}
+
 async function submitAdminGate(event) {
   event.preventDefault();
   const input = $("adminGateInput");
@@ -368,7 +379,7 @@ async function submitAdminGate(event) {
   button.disabled = true;
   $("adminGateError").textContent = "";
   try {
-    const enteredHash = await hashAdminPassword(input.value);
+    const enteredHash = await hashAdminPassword(input.value.trim());
     input.value = "";
     if (!equalHash(enteredHash, ADMIN_PASSWORD_HASH)) {
       $("adminGateError").textContent = "รหัสผ่านไม่ถูกต้อง";
