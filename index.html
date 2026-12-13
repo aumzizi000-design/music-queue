@@ -23,7 +23,6 @@ h1 small{font:500 16px/1 Prompt,system-ui,sans-serif;color:var(--muted)}
 .identity-control button{padding:7px 11px;border:1px solid #444;border-radius:999px;background:#171717;color:#eee;font-size:13px}
 .identity-control button strong{color:#ffb3ad}
 .identity-control .admin-status{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-.identity-control button.admin-button{border-color:#71403c;background:#251412;color:#ffd9d5}
 .video{position:relative}
 .video-hint{position:absolute;inset:0;display:grid;place-items:center;padding:16px;color:var(--muted);text-align:center}
 h2{margin:28px 0 10px;font:600 18px/1.3 Prompt,system-ui,sans-serif}
@@ -58,10 +57,6 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .identity-card .link-row{display:flex;gap:8px}
 .identity-card input{min-width:0;flex:1;height:52px}
 .identity-card button{flex:0 0 82px;height:52px;padding:0 10px}
-.identity-card .modal-actions{display:flex;gap:8px;margin-top:12px}
-.identity-card .modal-actions button{flex:1}
-.identity-card .modal-actions button.primary{width:auto;margin:0}
-.identity-card .modal-error{min-height:24px;margin:10px 0 0;color:#ffb3ad;font-size:14px}
 .s-intro{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#050505;opacity:1;pointer-events:none;transition:opacity .5s ease,visibility .5s ease}
 .s-intro.done{opacity:0;visibility:hidden}
 .s-mark{position:relative;width:min(240px,55vw);height:min(310px,60vh);filter:drop-shadow(0 18px 28px rgba(0,0,0,.7))}
@@ -150,32 +145,16 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
   </div>
 </div>
 
-<div class="identity-modal" id="adminPasswordModal" hidden>
-  <form class="identity-card" id="adminPasswordForm" role="dialog" aria-modal="true" aria-labelledby="adminPasswordTitle">
-    <h2 id="adminPasswordTitle">เข้าสู่ระบบแอดมิน</h2>
-    <p>ใส่รหัสผ่านแอดมินเพื่อควบคุมเพลงและจัดการคะแนน</p>
-    <input id="adminPasswordInput" type="password" autocomplete="current-password" placeholder="รหัสผ่านแอดมิน" required>
-    <p class="modal-error" id="adminPasswordError" role="alert"></p>
-    <div class="modal-actions">
-      <button type="button" onclick="closeAdminPassword()">ยกเลิก</button>
-      <button class="primary" id="adminPasswordSubmit" type="submit">เข้าสู่ระบบ</button>
-    </div>
-  </form>
-</div>
-
 <h1>Saendee Music <small>queue</small></h1>
 <div class="identity-control">
   <button type="button" onclick="openIdentity()">ชื่อผู้เล่น: <strong id="currentName">ตั้งชื่อ</strong> · เปลี่ยนชื่อ</button>
   <div id="adminControls" class="admin-controls">
-    <span class="admin-status" id="adminStatus">ยังไม่ได้เข้าสู่ระบบแอดมิน</span>
-    <button class="admin-button" id="adminLogin" type="button" onclick="loginAdmin()">เข้าสู่ระบบแอดมิน</button>
-    <button class="admin-button" id="adminRecheck" type="button" onclick="checkAdminAccess()" hidden>ตรวจสอบสิทธิ์</button>
-    <button class="admin-button" id="adminLogout" type="button" onclick="logoutAdmin()" hidden>ออกจากระบบ</button>
+    <span class="admin-status" id="adminStatus">โหมดแอดมิน · ลิงก์หลัก</span>
   </div>
 </div>
 
 <section id="host" hidden>
-  <div class="video"><div id="player"></div><div class="video-hint" id="playerHint">เข้าสู่ระบบแอดมินเพื่อควบคุมเพลง</div></div>
+  <div class="video"><div id="player"></div><div class="video-hint" id="playerHint">โหมดแอดมินพร้อมใช้งาน</div></div>
   <div class="row">
   <button id="start" class="primary" type="button" onclick="startPlay()" hidden>เริ่มเล่นเพลง</button>
   <button id="skip" type="button" onclick="skip()" hidden>ข้ามเพลงนี้</button>
@@ -237,9 +216,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-functions-compat.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyAyxhR4KOx8fhvqN5cj38qvjZWgUHXN7GM",
@@ -259,10 +236,10 @@ const thumb = (id) => "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
 let items = [];
 let player = null, ready = false, started = false, currentKey = null;
 let shownKey;
-let q = null, tapsRef = null, adminsRef = null, auth = null, authUser = null, adminLoginCall = null;
+let q = null, tapsRef = null;
 let playerId;
 let playerName = "";
-let isAdmin = false, playerApiLoaded = false;
+let isAdmin = !isGuest, playerApiLoaded = false;
 
 try {
   playerId = localStorage.getItem("saendeePlayerId");
@@ -306,99 +283,21 @@ function saveIdentity() {
 function updateAdminControls() {
   if (isGuest) return;
   $("adminControls").hidden = false;
-  $("adminLogin").hidden = isAdmin;
-  $("adminRecheck").hidden = isAdmin || !authUser || authUser.isAnonymous;
-  $("adminLogout").hidden = !authUser || authUser.isAnonymous;
-  $("resetRank").hidden = !isAdmin;
-  $("start").hidden = !isAdmin || started;
-  $("skip").hidden = !isAdmin;
-  $("startHint").hidden = !isAdmin || started;
-  $("playerHint").hidden = isAdmin;
-
-  if (isAdmin) {
-    $("adminStatus").textContent = "เข้าสู่ระบบแอดมินแล้ว";
-    loadPlayerApi();
-  } else {
-    $("adminStatus").textContent = "ยังไม่ได้เข้าสู่ระบบแอดมิน";
-  }
+  $("resetRank").hidden = false;
+  $("start").hidden = started;
+  $("skip").hidden = false;
+  $("startHint").hidden = started;
+  $("playerHint").hidden = false;
+  $("adminStatus").textContent = "โหมดแอดมิน · ลิงก์หลัก";
+  loadPlayerApi();
 }
 
-async function checkAdminAccess() {
-  if (isGuest || !authUser || authUser.isAnonymous || !adminsRef) return false;
-  $("adminStatus").textContent = "กำลังตรวจสอบสิทธิ์…";
-  try {
-    const snapshot = await adminsRef.child(authUser.uid).once("value");
-    isAdmin = snapshot.val() === true;
-    updateAdminControls();
-    if (!isAdmin) $("adminStatus").textContent = "บัญชีนี้ไม่มีสิทธิ์แอดมิน";
-    return isAdmin;
-  } catch (error) {
-    isAdmin = false;
-    updateAdminControls();
-    $("adminStatus").textContent = "ตรวจสอบสิทธิ์ไม่สำเร็จ";
-    console.error("Could not check admin access", error);
-    return false;
+function adminPermissionError(error) {
+  const details = [error && error.code, error && error.message].filter(Boolean).join(" ");
+  if (/PERMISSION_DENIED|permission denied/i.test(details)) {
+    return "Firebase ยังไม่อนุญาตคำสั่งนี้ ต้องให้เจ้าของโปรเจกต์ตั้งค่าสิทธิ์";
   }
-}
-
-function loginAdmin() {
-  if (!auth || !adminLoginCall) {
-    $("adminStatus").textContent = "เชื่อมต่อ Firebase ไม่ได้";
-    return;
-  }
-  $("adminPasswordError").textContent = "";
-  $("adminPasswordInput").value = "";
-  $("adminPasswordModal").hidden = false;
-  setTimeout(() => $("adminPasswordInput").focus(), 50);
-}
-
-function closeAdminPassword() {
-  if ($("adminPasswordSubmit").disabled) return;
-  $("adminPasswordModal").hidden = true;
-  $("adminPasswordInput").value = "";
-}
-
-async function submitAdminPassword(event) {
-  event.preventDefault();
-  const passwordInput = $("adminPasswordInput");
-  const submitButton = $("adminPasswordSubmit");
-  const password = passwordInput.value;
-  if (!password) {
-    passwordInput.reportValidity();
-    return;
-  }
-  submitButton.disabled = true;
-  $("adminPasswordError").textContent = "";
-  $("adminStatus").textContent = "กำลังตรวจสอบรหัสผ่าน…";
-  try {
-    const result = await adminLoginCall({ password });
-    await auth.signInWithCustomToken(result.data.token);
-    $("adminPasswordModal").hidden = true;
-    passwordInput.value = "";
-  } catch (error) {
-    const messages = {
-      "functions/unauthenticated": "รหัสผ่านไม่ถูกต้อง",
-      "functions/resource-exhausted": "ลองรหัสผ่านผิดหลายครั้ง กรุณารอสักครู่แล้วลองใหม่",
-      "functions/failed-precondition": "ยังตั้งค่าสิทธิ์แอดมินใน Firebase ไม่ครบ"
-    };
-    const message = messages[error && error.code] || "เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่";
-    passwordInput.value = "";
-    $("adminPasswordError").textContent = message;
-    $("adminStatus").textContent = message;
-    console.error("Admin password sign-in failed", error);
-  } finally {
-    submitButton.disabled = false;
-  }
-}
-
-async function logoutAdmin() {
-  if (!auth) return;
-  try {
-    await auth.signOut();
-  } catch (error) {
-    $("adminStatus").textContent = "ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง";
-    console.error("Admin sign-out failed", error);
-  }
+  return "ทำรายการไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง";
 }
 
 window.addEventListener("load", () => {
@@ -415,33 +314,14 @@ $("nameInput").addEventListener("keydown", (event) => {
 
 if (window.firebase) {
   firebase.initializeApp(firebaseConfig);
-  auth = firebase.auth();
-  adminLoginCall = firebase.functions().httpsCallable("loginAdmin");
   q = firebase.database().ref("queue");
   tapsRef = firebase.database().ref("taps");
-  adminsRef = firebase.database().ref("admins");
-  auth.onAuthStateChanged((user) => {
-    authUser = user;
-    if (user) {
-      playerId = user.uid;
-      if (!isGuest && !user.isAnonymous) checkAdminAccess();
-      else updateAdminControls();
-      return;
-    }
-
-    isAdmin = false;
-    updateAdminControls();
-  }, (error) => {
-    console.error("Firebase auth state failed", error);
-    if (!isGuest) $("adminStatus").textContent = "ตรวจสอบสถานะการเข้าสู่ระบบไม่สำเร็จ";
-  });
 }
-
-$("adminPasswordForm").addEventListener("submit", submitAdminPassword);
 
 $(isGuest ? "guest" : "host").hidden = false;
 $("adminControls").hidden = isGuest;
 $("resetRank").hidden = true;
+if (!isGuest) updateAdminControls();
 
 if (!isGuest) {
   if (location.protocol === "file:") {
@@ -597,7 +477,7 @@ function startPlay() {
 function skip() {
   if (!isAdmin || !items.length || !q) return;
   q.child(items[0].key).remove().catch((error) => {
-    $("adminStatus").textContent = "ข้ามเพลงไม่สำเร็จ";
+    $("adminStatus").textContent = adminPermissionError(error);
     console.error("Could not skip queue item", error);
   });
 }
@@ -746,7 +626,7 @@ async function resetTapRank() {
     renderTapRank();
     status.textContent = "รีเซ็ตคะแนนแล้ว";
   } catch (error) {
-    status.textContent = "รีเซ็ตไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง";
+    status.textContent = adminPermissionError(error);
     console.error("Could not reset tap scores", error);
   } finally {
     button.disabled = false;
