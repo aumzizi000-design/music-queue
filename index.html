@@ -513,8 +513,23 @@ document.addEventListener("fullscreenchange", updateFullscreenLabel);
 document.addEventListener("webkitfullscreenchange", updateFullscreenLabel);
 
 const mascot = $("mascot");
+const fallbackTapStorageKey = "saendeeCatScore:" + playerId;
 let mascotTimer, mascotAnimationTimer, fallbackTapCount = 0;
 let remoteTapEntries = [];
+try {
+  fallbackTapCount = Math.max(0, Number(localStorage.getItem(fallbackTapStorageKey)) || 0);
+} catch (error) {
+  console.error("Could not load saved local tap score", error);
+}
+
+function saveFallbackTapCount() {
+  try {
+    localStorage.setItem(fallbackTapStorageKey, String(fallbackTapCount));
+  } catch (error) {
+    console.error("Could not save local tap score", error);
+  }
+}
+
 mascot.addEventListener("click", () => {
   clearTimeout(mascotTimer);
   clearInterval(mascotAnimationTimer);
@@ -533,6 +548,7 @@ mascot.addEventListener("click", () => {
   }
 
   fallbackTapCount += 1;
+  saveFallbackTapCount();
   renderTapRank();
   $("tapResetStatus").textContent = "กำลังบันทึกคะแนน…";
   tapsRef.child(playerId).transaction((value) => {
@@ -551,16 +567,22 @@ mascot.addEventListener("click", () => {
       remoteTapEntries.push({ id: playerId, name: value.name || getPlayerName(), count: Number(value.count) || 0 });
     }
     fallbackTapCount = Math.max(0, fallbackTapCount - 1);
+    saveFallbackTapCount();
     $("tapResetStatus").textContent = "";
     renderTapRank();
   }).catch((error) => {
-    recordFallbackTap("บันทึกคะแนนออนไลน์ไม่ได้ จึงแสดงคะแนนไว้ในอุปกรณ์นี้");
+    const details = [error && error.code, error && error.message].filter(Boolean).join(" ");
+    $("tapResetStatus").textContent = /PERMISSION_DENIED|permission denied/i.test(details)
+      ? "Firebase ยังไม่อนุญาตบันทึกคะแนน คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น"
+      : "บันทึกคะแนนออนไลน์ไม่ได้ คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น";
+    saveFallbackTapCount();
     console.error("Could not save tap score", error);
   });
 });
 
 function recordFallbackTap(message) {
   fallbackTapCount += 1;
+  saveFallbackTapCount();
   $("tapResetStatus").textContent = message;
   renderTapRank();
 }
@@ -622,6 +644,7 @@ async function resetTapRank() {
   try {
     await tapsRef.remove();
     fallbackTapCount = 0;
+    saveFallbackTapCount();
     remoteTapEntries = [];
     renderTapRank();
     status.textContent = "รีเซ็ตคะแนนแล้ว";
