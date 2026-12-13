@@ -58,7 +58,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .identity-card .link-row{display:flex;gap:8px}
 .identity-card input{min-width:0;flex:1;height:52px}
 .identity-card button{flex:0 0 82px;height:52px;padding:0 10px}
-.s-intro{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#050505;opacity:1;transition:opacity .5s ease,visibility .5s ease}
+.s-intro{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#050505;opacity:1;pointer-events:none;transition:opacity .5s ease,visibility .5s ease}
 .s-intro.done{opacity:0;visibility:hidden}
 .s-mark{position:relative;width:min(240px,55vw);height:min(310px,60vh);filter:drop-shadow(0 18px 28px rgba(0,0,0,.7))}
 .s-mark svg{width:100%;height:100%}
@@ -401,7 +401,7 @@ window.addEventListener("load", () => {
   setTimeout(() => intro.classList.add("done"), 2200);
   const name = getPlayerName();
   $("currentName").textContent = name || "ตั้งชื่อ";
-  if (!name || new URLSearchParams(location.search).has("name")) openIdentity();
+  if ((!name && isGuest) || new URLSearchParams(location.search).has("name")) openIdentity();
 });
 
 $("nameInput").addEventListener("keydown", (event) => {
@@ -675,6 +675,8 @@ mascot.addEventListener("click", () => {
     return;
   }
 
+  fallbackTapCount += 1;
+  renderTapRank();
   $("tapResetStatus").textContent = "กำลังบันทึกคะแนน…";
   tapsRef.child(playerId).transaction((value) => {
     const oldCount = typeof value === "object"
@@ -691,7 +693,7 @@ mascot.addEventListener("click", () => {
     } else {
       remoteTapEntries.push({ id: playerId, name: value.name || getPlayerName(), count: Number(value.count) || 0 });
     }
-    fallbackTapCount = 0;
+    fallbackTapCount = Math.max(0, fallbackTapCount - 1);
     $("tapResetStatus").textContent = "";
     renderTapRank();
   }).catch((error) => {
