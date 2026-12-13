@@ -57,6 +57,12 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 .identity-card .link-row{display:flex;gap:8px}
 .identity-card input{min-width:0;flex:1;height:52px}
 .identity-card button{flex:0 0 82px;height:52px;padding:0 10px}
+.admin-gate{z-index:3200}
+.admin-gate .gate-error{min-height:24px;margin:10px 0 0;color:#ffb3ad;font-size:14px}
+.admin-gate .gate-actions{display:flex;gap:8px;margin-top:12px}
+.admin-gate .gate-actions button{flex:1}
+.admin-gate .gate-actions button.primary{width:auto;margin:0}
+.admin-gate-open{border-color:#71403c;background:#251412;color:#ffd9d5}
 .s-intro{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;background:#050505;opacity:1;pointer-events:none;transition:opacity .5s ease,visibility .5s ease}
 .s-intro.done{opacity:0;visibility:hidden}
 .s-mark{position:relative;width:min(240px,55vw);height:min(310px,60vh);filter:drop-shadow(0 18px 28px rgba(0,0,0,.7))}
@@ -145,16 +151,30 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
   </div>
 </div>
 
+<div class="identity-modal admin-gate" id="adminGate" hidden>
+  <form class="identity-card" id="adminGateForm" role="dialog" aria-modal="true" aria-labelledby="adminGateTitle">
+    <h2 id="adminGateTitle">เข้าโหมดแอดมิน</h2>
+    <p>ใส่รหัสผ่านเพื่อแสดงปุ่มควบคุมเพลงและคะแนน</p>
+    <input id="adminGateInput" type="password" autocomplete="current-password" placeholder="รหัสผ่านแอดมิน" required>
+    <p class="gate-error" id="adminGateError" role="alert"></p>
+    <div class="gate-actions">
+      <button type="button" onclick="closeAdminGate()">ยกเลิก</button>
+      <button class="primary" id="adminGateSubmit" type="submit">เข้าโหมดแอดมิน</button>
+    </div>
+  </form>
+</div>
+
 <h1>Saendee Music <small>queue</small></h1>
 <div class="identity-control">
   <button type="button" onclick="openIdentity()">ชื่อผู้เล่น: <strong id="currentName">ตั้งชื่อ</strong> · เปลี่ยนชื่อ</button>
-  <div id="adminControls" class="admin-controls">
+  <div id="adminControls" class="admin-controls" hidden>
     <span class="admin-status" id="adminStatus">โหมดแอดมิน · ลิงก์หลัก</span>
+    <button class="admin-gate-open" id="adminGateOpen" type="button" onclick="openAdminGate()">เข้าโหมดแอดมิน</button>
   </div>
 </div>
 
 <section id="host" hidden>
-  <div class="video"><div id="player"></div><div class="video-hint" id="playerHint">โหมดแอดมินพร้อมใช้งาน</div></div>
+  <div class="video"><div id="player"></div><div class="video-hint" id="playerHint">ใส่รหัสเพื่อเข้าโหมดแอดมิน</div></div>
   <div class="row">
   <button id="start" class="primary" type="button" onclick="startPlay()" hidden>เริ่มเล่นเพลง</button>
   <button id="skip" type="button" onclick="skip()" hidden>ข้ามเพลงนี้</button>
@@ -190,7 +210,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 <section class="tap-rank" aria-labelledby="tapRankTitle">
   <div class="tap-rank-head">
     <h2 id="tapRankTitle">อันดับกดแมวมากสุด</h2>
-    <button class="reset-rank" id="resetRank" type="button" onclick="resetTapRank()">รีเซ็ตคะแนน</button>
+    <button class="reset-rank" id="resetRank" type="button" onclick="resetTapRank()" hidden>รีเซ็ตคะแนน</button>
   </div>
   <ol class="tap-list" id="tapList"></ol>
   <p class="hint" id="tapEmpty">ยังไม่มีใครกดแมว</p>
@@ -239,7 +259,7 @@ let shownKey;
 let q = null, tapsRef = null;
 let playerId;
 let playerName = "";
-let isAdmin = !isGuest, playerApiLoaded = false;
+let isAdmin = false, playerApiLoaded = false;
 
 try {
   playerId = localStorage.getItem("saendeePlayerId");
@@ -283,13 +303,88 @@ function saveIdentity() {
 function updateAdminControls() {
   if (isGuest) return;
   $("adminControls").hidden = false;
-  $("resetRank").hidden = false;
-  $("start").hidden = started;
-  $("skip").hidden = false;
-  $("startHint").hidden = started;
-  $("playerHint").hidden = false;
-  $("adminStatus").textContent = "โหมดแอดมิน · ลิงก์หลัก";
-  loadPlayerApi();
+  $("adminStatus").hidden = !isAdmin;
+  $("adminGateOpen").hidden = isAdmin;
+  $("resetRank").hidden = !isAdmin;
+  $("start").hidden = !isAdmin || started;
+  $("skip").hidden = !isAdmin;
+  $("startHint").hidden = !isAdmin || started;
+  $("playerHint").hidden = isAdmin;
+  if (isAdmin) {
+    $("adminStatus").textContent = "โหมดแอดมิน · ลิงก์หลัก";
+    loadPlayerApi();
+  }
+}
+
+const ADMIN_PASSWORD_SALT = "8721729833ccbc23fb328eb58ef85312";
+const ADMIN_PASSWORD_HASH = "bb901d7f1e1de98e13b94bf475e2836818e46bb6ab4485f6ef98a2fa581bd45e";
+const ADMIN_PASSWORD_ITERATIONS = 200000;
+
+function hexBytes(hex) {
+  return Uint8Array.from(hex.match(/.{2}/g), (byte) => parseInt(byte, 16));
+}
+
+async function hashAdminPassword(password) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const result = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    salt: hexBytes(ADMIN_PASSWORD_SALT),
+    iterations: ADMIN_PASSWORD_ITERATIONS,
+    hash: "SHA-256"
+  }, key, 256);
+  return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function equalHash(left, right) {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
+function closeAdminGate() {
+  $("adminGate").hidden = true;
+  $("adminGateInput").value = "";
+}
+
+function openAdminGate() {
+  $("adminGateError").textContent = "";
+  $("adminGate").hidden = false;
+  setTimeout(() => $("adminGateInput").focus(), 50);
+}
+
+async function submitAdminGate(event) {
+  event.preventDefault();
+  const input = $("adminGateInput");
+  const button = $("adminGateSubmit");
+  button.disabled = true;
+  $("adminGateError").textContent = "";
+  try {
+    const enteredHash = await hashAdminPassword(input.value);
+    input.value = "";
+    if (!equalHash(enteredHash, ADMIN_PASSWORD_HASH)) {
+      $("adminGateError").textContent = "รหัสผ่านไม่ถูกต้อง";
+      input.focus();
+      return;
+    }
+    isAdmin = true;
+    $("adminGate").hidden = true;
+    updateAdminControls();
+  } catch (error) {
+    input.value = "";
+    $("adminGateError").textContent = "ตรวจสอบรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง";
+    console.error("Could not verify admin password", error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function adminPermissionError(error) {
@@ -311,6 +406,7 @@ window.addEventListener("load", () => {
 $("nameInput").addEventListener("keydown", (event) => {
   if (event.key === "Enter") saveIdentity();
 });
+$("adminGateForm").addEventListener("submit", submitAdminGate);
 
 if (window.firebase) {
   firebase.initializeApp(firebaseConfig);
@@ -320,8 +416,9 @@ if (window.firebase) {
 
 $(isGuest ? "guest" : "host").hidden = false;
 $("adminControls").hidden = isGuest;
-$("resetRank").hidden = true;
 if (!isGuest) updateAdminControls();
+if (!isGuest) $("adminGate").hidden = false;
+$("resetRank").hidden = true;
 
 if (!isGuest) {
   if (location.protocol === "file:") {

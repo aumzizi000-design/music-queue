@@ -1,9 +1,10 @@
 # Admin controls
 
-The main page displays admin controls without a sign-in prompt. The guest route
-(`?add`) hides those controls. This is only a page-level distinction: Firebase
-Realtime Database does not know which URL a visitor opened, and anyone can
-remove `?add` or call the database directly.
+The main page asks for a simple password before showing admin controls. The
+page code contains only a salted PBKDF2 hash, not the password itself. This is a
+client-side convenience lock to prevent accidental taps, not real access
+control: the hash and page logic are public and can be bypassed. The guest route
+(`?add`) hides admin controls.
 
 The current database rules still require an authenticated admin for queue
 changes and score resets. Therefore, showing the controls on the main page does
