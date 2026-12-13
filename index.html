@@ -62,7 +62,10 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 @keyframes sDraw{0%{stroke-dashoffset:520}100%{stroke-dashoffset:0}}
 @keyframes sGlow{to{transform:scale(1);opacity:.85}}
 .tap-rank{margin-top:12px}
+.tap-rank-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .tap-rank h2{margin:18px 0 8px}
+.reset-rank{padding:7px 10px;border:1px solid #6b3835;border-radius:8px;background:#241412;color:#ffb3ad;font-size:13px;white-space:nowrap}
+.reset-rank:hover{background:#3a1c19}
 .tap-list{list-style:none;margin:0;padding:0;counter-reset:tap}
 .tap-list li{counter-increment:tap;display:flex;align-items:center;gap:10px;margin-bottom:7px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .tap-list li::before{content:counter(tap);flex:0 0 34px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#ff766e;color:#000;font-weight:700}
@@ -178,9 +181,13 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 <p class="hint" id="empty">ยังไม่มีเพลงต่อคิว</p>
 
 <section class="tap-rank" aria-labelledby="tapRankTitle">
-  <h2 id="tapRankTitle">อันดับกดแมวมากสุด</h2>
+  <div class="tap-rank-head">
+    <h2 id="tapRankTitle">อันดับกดแมวมากสุด</h2>
+    <button class="reset-rank" id="resetRank" type="button" onclick="resetTapRank()">รีเซ็ตคะแนน</button>
+  </div>
   <ol class="tap-list" id="tapList"></ol>
   <p class="hint" id="tapEmpty">ยังไม่มีใครกดแมว</p>
+  <p class="hint" id="tapResetStatus" role="status" aria-live="polite"></p>
 </section>
 
 <div class="mascot-wrap" id="mascotWrap">
@@ -284,6 +291,7 @@ if (window.firebase) {
 }
 
 $(isGuest ? "guest" : "host").hidden = false;
+$("resetRank").hidden = isGuest;
 
 if (!isGuest) {
   if (location.protocol === "file:") {
@@ -494,6 +502,25 @@ function renderTapRank(snap) {
 }
 
 if (tapsRef) tapsRef.on("value", renderTapRank);
+
+async function resetTapRank() {
+  if (isGuest || !tapsRef) return;
+  if (!window.confirm("ล้างคะแนนกดแมวของทุกคนใช่ไหม? การล้างนี้มีผลกับทุกอุปกรณ์")) return;
+
+  const button = $("resetRank");
+  const status = $("tapResetStatus");
+  button.disabled = true;
+  status.textContent = "กำลังรีเซ็ตคะแนน…";
+  try {
+    await tapsRef.remove();
+    status.textContent = "รีเซ็ตคะแนนแล้ว";
+  } catch (error) {
+    status.textContent = "รีเซ็ตไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง";
+    console.error("Could not reset tap scores", error);
+  } finally {
+    button.disabled = false;
+  }
+}
 </script>
 </body>
 </html>
