@@ -515,9 +515,10 @@ document.addEventListener("webkitfullscreenchange", updateFullscreenLabel);
 const mascot = $("mascot");
 const fallbackTapStorageKey = "saendeeCatScore:" + playerId;
 let mascotTimer, mascotAnimationTimer, fallbackTapCount = 0;
+let tapSyncPromise = null;
 let remoteTapEntries = [];
 try {
-  fallbackTapCount = Math.max(0, Number(localStorage.getItem(fallbackTapStorageKey)) || 0);
+  fallbackTapCount = Math.max(0, Math.floor(Number(localStorage.getItem(fallbackTapStorageKey)) || 0));
 } catch (error) {
   console.error("Could not load saved local tap score", error);
 }
@@ -528,6 +529,62 @@ function saveFallbackTapCount() {
   } catch (error) {
     console.error("Could not save local tap score", error);
   }
+}
+
+function tapCount(value) {
+  return value && typeof value === "object"
+    ? (Number(value.count) || 0)
+    : (Number(value) || 0);
+}
+
+function updateRemoteTapEntry(value) {
+  const count = tapCount(value);
+  const existing = remoteTapEntries.find((entry) => entry.id === playerId);
+  if (existing) {
+    existing.count = Math.max(existing.count, count);
+    existing.name = value && value.name ? value.name : existing.name;
+  } else {
+    remoteTapEntries.push({
+      id: playerId,
+      name: value && value.name ? value.name : getPlayerName(),
+      count
+    });
+  }
+}
+
+function tapWriteErrorMessage(error) {
+  const details = [error && error.code, error && error.message].filter(Boolean).join(" ");
+  if (/PERMISSION_DENIED|permission denied/i.test(details)) {
+    return "Firebase ยังไม่อนุญาตบันทึกคะแนน คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น";
+  }
+  return "บันทึกคะแนนออนไลน์ไม่ได้ คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น";
+}
+
+function syncPendingTapScores() {
+  if (!tapsRef || fallbackTapCount === 0) return Promise.resolve();
+  if (tapSyncPromise) return tapSyncPromise;
+
+  tapSyncPromise = (async () => {
+    while (fallbackTapCount > 0) {
+      const result = await tapsRef.child(playerId).transaction((value) => ({
+        name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4),
+        count: tapCount(value) + 1
+      }));
+      if (!result.committed) throw new Error("Tap score transaction was not committed");
+      updateRemoteTapEntry(result.snapshot.val());
+      fallbackTapCount = Math.max(0, fallbackTapCount - 1);
+      saveFallbackTapCount();
+      renderTapRank();
+    }
+    $("tapResetStatus").textContent = "";
+  })().catch((error) => {
+    $("tapResetStatus").textContent = tapWriteErrorMessage(error);
+    saveFallbackTapCount();
+    console.error("Could not sync tap scores", error);
+  }).finally(() => {
+    tapSyncPromise = null;
+  });
+  return tapSyncPromise;
 }
 
 mascot.addEventListener("click", () => {
@@ -551,33 +608,7 @@ mascot.addEventListener("click", () => {
   saveFallbackTapCount();
   renderTapRank();
   $("tapResetStatus").textContent = "กำลังบันทึกคะแนน…";
-  tapsRef.child(playerId).transaction((value) => {
-    const oldCount = typeof value === "object"
-      ? (Number(value.count) || 0)
-      : (Number(value) || 0);
-    return { name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4), count: oldCount + 1 };
-  }).then((result) => {
-    if (!result.committed) throw new Error("Tap score transaction was not committed");
-    const value = result.snapshot.val();
-    const existing = remoteTapEntries.find((entry) => entry.id === playerId);
-    if (existing) {
-      existing.count = Math.max(existing.count, Number(value.count) || 0);
-      existing.name = value.name || existing.name;
-    } else {
-      remoteTapEntries.push({ id: playerId, name: value.name || getPlayerName(), count: Number(value.count) || 0 });
-    }
-    fallbackTapCount = Math.max(0, fallbackTapCount - 1);
-    saveFallbackTapCount();
-    $("tapResetStatus").textContent = "";
-    renderTapRank();
-  }).catch((error) => {
-    const details = [error && error.code, error && error.message].filter(Boolean).join(" ");
-    $("tapResetStatus").textContent = /PERMISSION_DENIED|permission denied/i.test(details)
-      ? "Firebase ยังไม่อนุญาตบันทึกคะแนน คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น"
-      : "บันทึกคะแนนออนไลน์ไม่ได้ คะแนนนี้เก็บไว้ในอุปกรณ์นี้เท่านั้น";
-    saveFallbackTapCount();
-    console.error("Could not save tap score", error);
-  });
+  syncPendingTapScores();
 });
 
 function recordFallbackTap(message) {
@@ -592,8 +623,8 @@ function renderTapRank(snap) {
     remoteTapEntries = [];
     snap.forEach((child) => {
       const value = child.val();
-      const count = typeof value === "object" ? (Number(value.count) || 0) : (Number(value) || 0);
-      const name = typeof value === "object" && value.name ? value.name : "";
+      const count = tapCount(value);
+      const name = value && typeof value === "object" && value.name ? value.name : "";
       remoteTapEntries.push({ id: child.key, name, count });
     });
   }
@@ -625,7 +656,10 @@ function renderTapRank(snap) {
 }
 
 if (tapsRef) {
-  tapsRef.on("value", renderTapRank, (error) => {
+  tapsRef.on("value", (snapshot) => {
+    renderTapRank(snapshot);
+    syncPendingTapScores();
+  }, (error) => {
     $("tapResetStatus").textContent = "โหลดอันดับออนไลน์ไม่ได้ จะแสดงคะแนนในอุปกรณ์นี้";
     console.error("Could not load tap scores", error);
   });
