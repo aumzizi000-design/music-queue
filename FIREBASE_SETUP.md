@@ -15,8 +15,9 @@ them, so it cannot safely enforce "main link only."
 ## Shared cat scores
 
 The page saves a tap locally so it survives reopening the same browser. Local
-scores cannot appear on another device. For the live shared leaderboard, the
-Firebase project owner must publish this repository's `database.rules.json` in
-Realtime Database > Rules. Those rules allow public score reads and individual
-score increments. If Firebase rejects a tap, the page reports that it is only
-saved on the current device.
+scores cannot appear on another device. Each new click sends exactly one
+Firebase increment; old local-only scores are not bulk-uploaded. For the live
+shared leaderboard, the Firebase project owner must publish this repository's
+`database.rules.json` in Realtime Database > Rules. Those rules allow public
+score reads and individual score increments. If Firebase rejects a tap, the
+page reports that it is only saved on the current device.
