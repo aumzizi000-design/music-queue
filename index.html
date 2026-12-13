@@ -18,9 +18,14 @@
 body{margin:0 auto;padding:22px 16px 48px;width:100%;max-width:1180px;background:var(--black);color:var(--text);font:400 17px/1.5 Prompt,system-ui,sans-serif}
 h1{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;margin:0 0 22px;font:400 clamp(28px,9vw,36px)/1.15 "Archivo Black",Prompt,system-ui,sans-serif}
 h1 small{font:500 16px/1 Prompt,system-ui,sans-serif;color:var(--muted)}
-.identity-control{margin:-12px 0 16px}
+.identity-control{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-12px 0 16px}
+.admin-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .identity-control button{padding:7px 11px;border:1px solid #444;border-radius:999px;background:#171717;color:#eee;font-size:13px}
 .identity-control button strong{color:#ffb3ad}
+.identity-control .admin-status{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.identity-control button.admin-button{border-color:#71403c;background:#251412;color:#ffd9d5}
+.video{position:relative}
+.video-hint{position:absolute;inset:0;display:grid;place-items:center;padding:16px;color:var(--muted);text-align:center}
 h2{margin:28px 0 10px;font:600 18px/1.3 Prompt,system-ui,sans-serif}
 label{display:block;margin-bottom:6px;font-weight:500}
 input{width:100%;padding:14px;font:inherit;color:var(--text);background:var(--surface);border:2px solid var(--line);border-radius:8px}
@@ -143,13 +148,19 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 <h1>Saendee Music <small>queue</small></h1>
 <div class="identity-control">
   <button type="button" onclick="openIdentity()">ชื่อผู้เล่น: <strong id="currentName">ตั้งชื่อ</strong> · เปลี่ยนชื่อ</button>
+  <div id="adminControls" class="admin-controls">
+    <span class="admin-status" id="adminStatus">ยังไม่ได้เข้าสู่ระบบแอดมิน</span>
+    <button class="admin-button" id="adminLogin" type="button" onclick="loginAdmin()">เข้าสู่ระบบ Google</button>
+    <button class="admin-button" id="adminRecheck" type="button" onclick="checkAdminAccess()" hidden>ตรวจสอบสิทธิ์</button>
+    <button class="admin-button" id="adminLogout" type="button" onclick="logoutAdmin()" hidden>ออกจากระบบ</button>
+  </div>
 </div>
 
 <section id="host" hidden>
-  <div class="video"><div id="player"></div></div>
+  <div class="video"><div id="player"></div><div class="video-hint" id="playerHint">เข้าสู่ระบบแอดมินเพื่อควบคุมเพลง</div></div>
   <div class="row">
-    <button id="start" class="primary" type="button" onclick="startPlay()">เริ่มเล่นเพลง</button>
-    <button type="button" onclick="skip()">ข้ามเพลงนี้</button>
+  <button id="start" class="primary" type="button" onclick="startPlay()" hidden>เริ่มเล่นเพลง</button>
+  <button id="skip" type="button" onclick="skip()" hidden>ข้ามเพลงนี้</button>
     <button id="fullscreen" class="fullscreen" type="button" onclick="toggleFullscreen()" aria-label="เข้าสู่โหมดเต็มหน้าจอ" title="เต็มหน้าจอ"><span aria-hidden="true">⛶</span></button>
   </div>
   <p class="hint" id="startHint">กดปุ่มเริ่มเล่นเพลงหนึ่งครั้ง เพื่อให้เบราว์เซอร์เปิดเสียงได้</p>
@@ -209,6 +220,7 @@ button.primary{width:100%;margin-top:10px;background:var(--red);border-color:var
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script>
 const firebaseConfig = {
@@ -229,9 +241,11 @@ const thumb = (id) => "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
 let items = [];
 let player = null, ready = false, started = false, currentKey = null;
 let shownKey;
-let q = null, tapsRef = null;
+let q = null, tapsRef = null, adminsRef = null, auth = null, authUser = null;
 let playerId;
 let playerName = "";
+let isAdmin = false, authReady = Promise.resolve(null), resolveAuthReady;
+let authReadySettled = false, anonymousSignInStarted = false, playerApiLoaded = false;
 
 try {
   playerId = localStorage.getItem("saendeePlayerId");
@@ -272,6 +286,69 @@ function saveIdentity() {
   input.blur();
 }
 
+function updateAdminControls() {
+  if (isGuest) return;
+  $("adminControls").hidden = false;
+  $("adminLogin").hidden = isAdmin || Boolean(authUser && !authUser.isAnonymous);
+  $("adminRecheck").hidden = isAdmin || !authUser || authUser.isAnonymous;
+  $("adminLogout").hidden = !authUser || authUser.isAnonymous;
+  $("resetRank").hidden = !isAdmin;
+  $("start").hidden = !isAdmin || started;
+  $("skip").hidden = !isAdmin;
+  $("startHint").hidden = !isAdmin || started;
+  $("playerHint").hidden = isAdmin;
+
+  if (isAdmin) {
+    $("adminStatus").textContent = "แอดมิน: " + (authUser.email || authUser.uid);
+    loadPlayerApi();
+  } else if (authUser && !authUser.isAnonymous) {
+    $("adminStatus").textContent = "ยังไม่ได้กำหนดสิทธิ์ · UID: " + authUser.uid;
+  } else {
+    $("adminStatus").textContent = "ยังไม่ได้เข้าสู่ระบบแอดมิน";
+  }
+}
+
+async function checkAdminAccess() {
+  if (isGuest || !authUser || authUser.isAnonymous || !adminsRef) return false;
+  $("adminStatus").textContent = "กำลังตรวจสอบสิทธิ์…";
+  try {
+    const snapshot = await adminsRef.child(authUser.uid).once("value");
+    isAdmin = snapshot.val() === true;
+    updateAdminControls();
+    return isAdmin;
+  } catch (error) {
+    isAdmin = false;
+    updateAdminControls();
+    $("adminStatus").textContent = "ตรวจสอบสิทธิ์ไม่สำเร็จ · UID: " + authUser.uid;
+    console.error("Could not check admin access", error);
+    return false;
+  }
+}
+
+async function loginAdmin() {
+  if (!auth) {
+    $("adminStatus").textContent = "เชื่อมต่อ Firebase ไม่ได้";
+    return;
+  }
+  try {
+    await authReady;
+    await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  } catch (error) {
+    $("adminStatus").textContent = "เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง";
+    console.error("Admin sign-in failed", error);
+  }
+}
+
+async function logoutAdmin() {
+  if (!auth) return;
+  try {
+    await auth.signOut();
+  } catch (error) {
+    $("adminStatus").textContent = "ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง";
+    console.error("Admin sign-out failed", error);
+  }
+}
+
 window.addEventListener("load", () => {
   const intro = $("sIntro");
   setTimeout(() => intro.classList.add("done"), 2200);
@@ -286,12 +363,53 @@ $("nameInput").addEventListener("keydown", (event) => {
 
 if (window.firebase) {
   firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
   q = firebase.database().ref("queue");
   tapsRef = firebase.database().ref("taps");
+  adminsRef = firebase.database().ref("admins");
+  authReady = new Promise((resolve) => { resolveAuthReady = resolve; });
+  auth.onAuthStateChanged((user) => {
+    authUser = user;
+    if (user) {
+      playerId = user.uid;
+      if (!authReadySettled) {
+        authReadySettled = true;
+        resolveAuthReady(user);
+      }
+      if (!isGuest && !user.isAnonymous) checkAdminAccess();
+      else updateAdminControls();
+      return;
+    }
+
+    isAdmin = false;
+    updateAdminControls();
+    if (!anonymousSignInStarted) {
+      anonymousSignInStarted = true;
+      auth.signInAnonymously().catch((error) => {
+        const status = isGuest ? $("msg") : $("adminStatus");
+        status.textContent = "เชื่อมต่อระบบไม่ได้ กรุณาลองเปิดหน้าเว็บใหม่อีกครั้ง";
+        console.error("Anonymous sign-in failed", error);
+        if (!authReadySettled) {
+          authReadySettled = true;
+          resolveAuthReady(null);
+        }
+      });
+    } else if (!authReadySettled) {
+      authReadySettled = true;
+      resolveAuthReady(null);
+    }
+  }, (error) => {
+    console.error("Firebase auth state failed", error);
+    if (!authReadySettled) {
+      authReadySettled = true;
+      resolveAuthReady(null);
+    }
+  });
 }
 
 $(isGuest ? "guest" : "host").hidden = false;
-$("resetRank").hidden = isGuest;
+$("adminControls").hidden = isGuest;
+$("resetRank").hidden = true;
 
 if (!isGuest) {
   if (location.protocol === "file:") {
@@ -302,9 +420,6 @@ if (!isGuest) {
     $("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=" + encodeURIComponent(guestUrl);
     $("guestUrl").textContent = guestUrl;
   }
-  const s = document.createElement("script");
-  s.src = "https://www.youtube.com/iframe_api";
-  document.head.appendChild(s);
 }
 
 function getId(u) {
@@ -327,6 +442,11 @@ async function add() {
   }
   if (!q) {
     msg.textContent = "เชื่อมต่อระบบคิวไม่ได้ กรุณาเปิดหน้าเว็บอีกครั้งเมื่อมีอินเทอร์เน็ต";
+    return;
+  }
+  const signedInUser = await authReady;
+  if (!signedInUser || !authUser) {
+    msg.textContent = "เข้าสู่ระบบไม่สำเร็จ กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
     return;
   }
   msg.textContent = "กำลังเพิ่มเพลง…";
@@ -403,21 +523,35 @@ if (q) {
   });
 }
 
+function loadPlayerApi() {
+  if (isGuest || !isAdmin || playerApiLoaded) return;
+  playerApiLoaded = true;
+  const script = document.createElement("script");
+  script.src = "https://www.youtube.com/iframe_api";
+  script.onerror = () => {
+    playerApiLoaded = false;
+    $("adminStatus").textContent = "โหลด YouTube Player ไม่สำเร็จ";
+  };
+  document.head.appendChild(script);
+}
+
 function onYouTubeIframeAPIReady() {
+  if (!isAdmin) return;
   player = new YT.Player("player", {
     width: "100%",
     height: "100%",
     playerVars: { playsinline: 1, rel: 0 },
     events: {
       onReady: () => { ready = true; playIfNeeded(); },
-      onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) skip(); },
+      onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED && isAdmin) skip(); },
       onError: () => { setTimeout(skip, 1500); }
     }
   });
+  $("playerHint").hidden = true;
 }
 
 function playIfNeeded() {
-  if (!ready || !items.length) return;
+  if (!isAdmin || !ready || !items.length) return;
   const first = items[0];
   if (first.key === currentKey) return;
   currentKey = first.key;
@@ -426,6 +560,7 @@ function playIfNeeded() {
 }
 
 function startPlay() {
+  if (!isAdmin) return;
   started = true;
   $("start").hidden = true;
   $("startHint").hidden = true;
@@ -433,7 +568,11 @@ function startPlay() {
 }
 
 function skip() {
-  if (items.length && q) q.child(items[0].key).remove();
+  if (!isAdmin || !items.length || !q) return;
+  q.child(items[0].key).remove().catch((error) => {
+    $("adminStatus").textContent = "ข้ามเพลงไม่สำเร็จ";
+    console.error("Could not skip queue item", error);
+  });
 }
 
 async function toggleFullscreen() {
@@ -468,11 +607,16 @@ mascot.addEventListener("click", () => {
     mascot.classList.remove("talking");
   }, 2200);
 
-  if (tapsRef) {
+  if (tapsRef && authUser) {
     tapsRef.child(playerId).transaction((value) => {
-      const oldCount = typeof value === "object" ? (Number(value.count) || 0) : (Number(value) || 0);
+      const oldCount = typeof value === "object"
+        ? (Number(value.count) || 0)
+        : (Number(value) || 0);
       return { name: getPlayerName() || "ผู้เล่น " + playerId.slice(-4), count: oldCount + 1 };
-    }).catch(() => {});
+    }).catch((error) => {
+      $("tapResetStatus").textContent = "บันทึกคะแนนไม่ได้ กรุณาลองอีกครั้ง";
+      console.error("Could not save tap score", error);
+    });
   }
 });
 
@@ -504,7 +648,7 @@ function renderTapRank(snap) {
 if (tapsRef) tapsRef.on("value", renderTapRank);
 
 async function resetTapRank() {
-  if (isGuest || !tapsRef) return;
+  if (isGuest || !isAdmin || !tapsRef) return;
   if (!window.confirm("ล้างคะแนนกดแมวของทุกคนใช่ไหม? การล้างนี้มีผลกับทุกอุปกรณ์")) return;
 
   const button = $("resetRank");
