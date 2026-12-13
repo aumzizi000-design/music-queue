@@ -244,8 +244,7 @@ let shownKey;
 let q = null, tapsRef = null, adminsRef = null, auth = null, authUser = null;
 let playerId;
 let playerName = "";
-let isAdmin = false, authReady = Promise.resolve(null), resolveAuthReady;
-let authReadySettled = false, anonymousSignInStarted = false, playerApiLoaded = false;
+let isAdmin = false, playerApiLoaded = false;
 
 try {
   playerId = localStorage.getItem("saendeePlayerId");
@@ -329,7 +328,7 @@ function authErrorMessage(error) {
   switch (error && error.code) {
     case "auth/operation-not-allowed":
     case "auth/admin-restricted-operation":
-      return "ยังไม่ได้เปิดผู้ให้บริการ Google หรือ Anonymous ใน Firebase Console";
+      return "ยังไม่ได้เปิด Google Sign-In ใน Firebase Console";
     case "auth/unauthorized-domain":
       return "ยังไม่ได้อนุญาตโดเมน aumzizi000-design.github.io ใน Firebase Authentication";
     case "auth/popup-blocked":
@@ -414,15 +413,10 @@ if (window.firebase) {
   q = firebase.database().ref("queue");
   tapsRef = firebase.database().ref("taps");
   adminsRef = firebase.database().ref("admins");
-  authReady = new Promise((resolve) => { resolveAuthReady = resolve; });
   auth.onAuthStateChanged((user) => {
     authUser = user;
     if (user) {
       playerId = user.uid;
-      if (!authReadySettled) {
-        authReadySettled = true;
-        resolveAuthReady(user);
-      }
       if (!isGuest && !user.isAnonymous) checkAdminAccess();
       else updateAdminControls();
       return;
@@ -430,29 +424,9 @@ if (window.firebase) {
 
     isAdmin = false;
     updateAdminControls();
-    if (!anonymousSignInStarted) {
-      anonymousSignInStarted = true;
-      auth.signInAnonymously().catch((error) => {
-        const status = isGuest ? $("msg") : $("adminStatus");
-        status.textContent = authErrorMessage(error);
-        console.error("Anonymous sign-in failed", error);
-        if (!authReadySettled) {
-          authReadySettled = true;
-          resolveAuthReady(null);
-        }
-      });
-    } else if (!authReadySettled) {
-      authReadySettled = true;
-      resolveAuthReady(null);
-    }
   }, (error) => {
     console.error("Firebase auth state failed", error);
-    const status = isGuest ? $("msg") : $("adminStatus");
-    status.textContent = authErrorMessage(error);
-    if (!authReadySettled) {
-      authReadySettled = true;
-      resolveAuthReady(null);
-    }
+    if (!isGuest) $("adminStatus").textContent = authErrorMessage(error);
   });
   handleRedirectResult();
 }
@@ -492,11 +466,6 @@ async function add() {
   }
   if (!q) {
     msg.textContent = "เชื่อมต่อระบบคิวไม่ได้ กรุณาเปิดหน้าเว็บอีกครั้งเมื่อมีอินเทอร์เน็ต";
-    return;
-  }
-  const signedInUser = await authReady;
-  if (!signedInUser || !authUser) {
-    msg.textContent = "เข้าสู่ระบบไม่สำเร็จ กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
     return;
   }
   msg.textContent = "กำลังเพิ่มเพลง…";
@@ -670,8 +639,8 @@ mascot.addEventListener("click", () => {
     mascot.classList.remove("talking");
   }, 2200);
 
-  if (!tapsRef || !authUser) {
-    recordFallbackTap("คะแนนแสดงในอุปกรณ์นี้เท่านั้น จนกว่าจะเปิดใช้ Firebase Anonymous Sign-In");
+  if (!tapsRef) {
+    recordFallbackTap("เชื่อมต่อฐานข้อมูลไม่ได้ จึงแสดงคะแนนไว้ในอุปกรณ์นี้");
     return;
   }
 
